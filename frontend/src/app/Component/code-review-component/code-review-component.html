@@ -1,0 +1,165 @@
+<div class="review-shell">
+  <header class="topbar">
+    <div>
+      <h1>AI Code Review &amp; Vulnerability Assistant</h1>
+      <p class="subtitle">Local inference via Spring AI &amp; Ollama (`qwen3.5:4b`) with PostgreSQL scan history</p>
+    </div>
+    <button type="button" class="btn-secondary" (click)="loadHistory()" [disabled]="isLoadingHistory()">
+      {{ isLoadingHistory() ? 'Refreshing...' : 'Refresh History' }}
+    </button>
+  </header>
+
+  <div class="workspace-grid">
+    <!-- Left / Main Column: Editor + Results -->
+    <main class="editor-and-results">
+      <section class="panel">
+        <div class="panel-header">
+          <label for="langSelect">Language</label>
+          <select
+            id="langSelect"
+            [ngModel]="language()"
+            (ngModelChange)="language.set($event)"
+            [disabled]="isAnalyzing()"
+          >
+            @for (lang of languages; track lang) {
+              <option [value]="lang">{{ lang }}</option>
+            }
+          </select>
+
+          <button
+            type="button"
+            class="btn-primary"
+            (click)="analyze()"
+            [disabled]="isAnalyzing() || !code().trim()"
+          >
+            {{ isAnalyzing() ? 'Analyzing...' : 'Analyze Code' }}
+          </button>
+        </div>
+
+        <textarea
+          class="code-editor"
+          rows="10"
+          spellcheck="false"
+          placeholder="Paste source code to inspect for security vulnerabilities..."
+          [ngModel]="code()"
+          (ngModelChange)="code.set($event)"
+          [disabled]="isAnalyzing()"
+        ></textarea>
+
+        @if (isAnalyzing()) {
+          <div class="loading-banner" role="status" aria-live="polite">
+            <span class="spinner"></span>
+            <span>Running local security analysis with Ollama (`qwen3.5:4b`)... This may take a few seconds on CPU.</span>
+          </div>
+        }
+
+        @if (errorMessage()) {
+          <div class="error-banner" role="alert">
+            {{ errorMessage() }}
+          </div>
+        }
+      </section>
+
+      @if (report(); as currentReport) {
+        <section class="panel report-section">
+          <div class="report-header">
+            <div>
+              <h2>Security Assessment</h2>
+              <p class="summary">{{ currentReport.summary }}</p>
+            </div>
+
+            <div class="risk-badge" [class]="'risk-' + riskTier().toLowerCase()">
+              <span class="risk-score">{{ currentReport.riskScore }} / 100</span>
+              <span class="risk-label">{{ riskTier() }}</span>
+            </div>
+          </div>
+
+          <div class="meta-strip">
+            <span>Language: <strong>{{ currentReport.language }}</strong></span>
+            <span>Findings: <strong>{{ currentReport.findings.length }}</strong></span>
+            @if (currentReport.latencyMs != null) {
+              <span>Latency: <strong>{{ currentReport.latencyMs }} ms</strong></span>
+            }
+          </div>
+
+          @if (currentReport.findings.length === 0) {
+            <div class="clean-state">No vulnerabilities detected in this snippet.</div>
+          } @else {
+            <div class="findings-list">
+              @for (finding of currentReport.findings; track $index; let idx = $index) {
+                <article class="finding-card">
+                  <div class="finding-top">
+                    <div class="finding-title-group">
+                      <span class="cwe-pill">{{ finding.cweId }}</span>
+                      <h3>{{ finding.title }}</h3>
+                    </div>
+                    <div class="finding-badges">
+                      <span class="line-tag">Line {{ finding.lineNumber }}</span>
+                      <span class="sev-badge" [class]="'sev-' + (finding.severity || 'LOW').toLowerCase()">
+                        {{ finding.severity }}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p class="explanation">{{ finding.explanation }}</p>
+
+                  @if (finding.fixedCode) {
+                    <div class="fix-box">
+                      <div class="fix-header">
+                        <span>Recommended Fix</span>
+                        <button type="button" class="btn-copy" (click)="copyFix(finding.fixedCode, idx)">
+                          {{ copiedIndex() === idx ? 'Copied' : 'Copy Fix' }}
+                        </button>
+                      </div>
+                      <pre class="fixed-code"><code>{{ finding.fixedCode }}</code></pre>
+                    </div>
+                  }
+                </article>
+              }
+            </div>
+          }
+        </section>
+      }
+    </main>
+
+    <!-- Right Column: Persistent PostgreSQL Scan History -->
+    <aside class="panel history-panel">
+      <div class="panel-header">
+        <h2>Scan History</h2>
+        <span class="count-pill">{{ history().length }}</span>
+      </div>
+
+      @if (history().length === 0) {
+        <p class="empty-history">No saved scans yet. Run an analysis to store results in PostgreSQL.</p>
+      } @else {
+        <ul class="history-list">
+          @for (item of history(); track item.id) {
+            <li
+              class="history-item"
+              [class.active]="selectedScanId() === item.id"
+              (click)="selectHistoryScan(item)"
+            >
+              <div class="history-row">
+                <span class="history-id">#{{ item.id }} · {{ item.language }}</span>
+                <span
+                  class="history-score"
+                  [class.high-risk]="item.riskScore >= 70"
+                  [class.mid-risk]="item.riskScore >= 30 && item.riskScore < 70"
+                >
+                  {{ item.riskScore }}
+                </span>
+              </div>
+              <div class="history-preview">{{ item.code }}</div>
+              <div class="history-meta">
+                <span>{{ item.latencyMs }} ms</span>
+                @if (item.createdAt) {
+                  <span>{{ item.createdAt | date: 'shortTime' }}</span>
+                }
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    </aside>
+  </div>
+</div>
